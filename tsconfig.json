@@ -8,8 +8,8 @@
     "esModuleInterop": true,
     "skipLibCheck": true
   },
-  "ts-node": {
-    "esm": true,
-    "transpileOnly": true
-  }
+  "files": [
+    "./src/main.ts",
+    "./src/main_grpc.ts"
+  ]
 }

@@ -23,8 +23,8 @@ export class VoebbAPI {
 
     protected browser: Browser;
     protected url: string;
-    protected context?: BrowserContext;
-    protected page?: Page;
+    protected context: BrowserContext | null = null;
+    protected page: Page | null = null;
     protected username: string;
     protected pw: string;
 
@@ -56,14 +56,14 @@ export class VoebbAPI {
     }
 
     async destroy() {
-        await this.context.close();
+        await this.context?.close();
         this.context = null;
-        await this.page.close();
+        await this.page?.close();
         this.page = null;
     }
 
-    isActive() {
-        return !!this.context && !this.page.isClosed();
+    protected isActive(): boolean {
+        return !!this.context && !!this.page && !this.page.isClosed();
     }
 
     ///////////////////////////////////////////////
@@ -75,7 +75,7 @@ export class VoebbAPI {
             throw new Error("Cannot login. Browser inactive!");
         }
 
-        const res = await this.page.goto(this.url, {
+        const res = await this.page?.goto(this.url, {
             waitUntil: "domcontentloaded",
             timeout: 5000,
         });
@@ -84,29 +84,29 @@ export class VoebbAPI {
         }
 
         // wait for login-page button to occur
-        const loginButtonLocator = this.page.locator(".nav-konto a");
+        const loginButtonLocator = this.page?.locator(".nav-konto a");
 
-        await loginButtonLocator.wait();
+        await loginButtonLocator?.wait();
 
-        await loginButtonLocator.click();
+        await loginButtonLocator?.click();
 
         // login
-        const usernameLocator = this.page.locator('input[name="L#AUSW"]');
-        const pwLocator = this.page.locator('input[name="LPASSW"]');
-        const loginBtnLocator = this.page.locator('input[name="LLOGIN"]');
+        const usernameLocator = this.page?.locator('input[name="L#AUSW"]');
+        const pwLocator = this.page?.locator('input[name="LPASSW"]');
+        const loginBtnLocator = this.page?.locator('input[name="LLOGIN"]');
 
         await Promise.all([
-            usernameLocator.wait(),
-            pwLocator.wait(),
-            loginBtnLocator.wait(),
+            usernameLocator?.wait(),
+            pwLocator?.wait(),
+            loginBtnLocator?.wait(),
         ]);
 
-        await usernameLocator.fill(this.username);
-        await pwLocator.fill(this.pw);
-        await loginBtnLocator.click();
+        await usernameLocator?.fill(this.username);
+        await pwLocator?.fill(this.pw);
+        await loginBtnLocator?.click();
 
         // check if login is successful, maybe through cookie?
-        await this.page.waitForNetworkIdle({
+        await this.page?.waitForNetworkIdle({
             idleTime: 2000,
         });
 
@@ -114,8 +114,11 @@ export class VoebbAPI {
             throw new Error("Could not log in. Cookie is not set.");
     }
 
-    async isLoggedIn(): Promise<boolean> {
-        const cookies = await this.context.cookies();
+    protected async isLoggedIn(): Promise<boolean> {
+        if (!this.isActive()) {
+            throw new Error("Could check if logged in. Browser inactive!");
+        }
+        const cookies = await this.context?.cookies();
         if (!Array.isArray(cookies) || cookies.length === 0)
             return false;
 
@@ -134,12 +137,12 @@ export class VoebbAPI {
         }
 
         if (await this.isLoggedIn()) {
-            const logoutLocator = this.page.locator('input[name="Z1LP_AUTHFU_1"]')
+            const logoutLocator = this.page?.locator('input[name="Z1LP_AUTHFU_1"]')
             try {
-                await logoutLocator.wait();
-                await logoutLocator.click();
+                await logoutLocator?.wait();
+                await logoutLocator?.click();
 
-                await this.page.waitForNetworkIdle({
+                await this.page?.waitForNetworkIdle({
                     idleTime: 2000,
                 });
                 if (await this.isLoggedIn()) {
@@ -150,8 +153,8 @@ export class VoebbAPI {
             }
         }
 
-        await this.page.close();
-        await this.context.close();
+        await this.page?.close();
+        await this.context?.close();
 
         this.page = null;
         this.context = null;
@@ -162,7 +165,7 @@ export class VoebbAPI {
 
         const borrows: Borrow[] = [];
 
-        const table = await this.page.$("table#resptable-1");
+        const table = await this.page?.$("table#resptable-1");
         if (!table) {
             throw new Error("Could not find borrows. Table not found!");
         }
@@ -191,7 +194,7 @@ export class VoebbAPI {
         }
 
         // mark all rows and check if renewable
-        const submitWidget_Check = await this.page.$('.widget-submit [data-fld="$$GFBO_7"]');
+        const submitWidget_Check = await this.page?.$('.widget-submit [data-fld="$$GFBO_7"]');
         if (submitWidget_Check) {
             const checkboxes = await table.$$("tbody .rTable_td_check label");
             for (const checkbox of checkboxes) {
@@ -200,12 +203,14 @@ export class VoebbAPI {
                 });
             }
             await submitWidget_Check.click();
-            await this.page.waitForNetworkIdle({
+            await this.page?.waitForNetworkIdle({
                 idleTime: 2000,
             });
         }
 
-        const rows = await this.page.$$("table#resptable-1 tbody tr");
+        const rows = await this.page?.$$("table#resptable-1 tbody tr");
+        if (!rows)
+            throw new Error("Could not find rows.");
         for (const row of rows) {
             const data = await row.$$("td");
             if (data.length < 5)
@@ -240,11 +245,14 @@ export class VoebbAPI {
             const rest = titleSplit.pop();
 
             borrow.title = titleSplit.join(" ").trim();
-            const restParts = rest.split("\n");
-            if (restParts.length === 3) {
-                borrow.author = restParts[0].trim();
-                borrow.category = restParts[1].trim();
-                borrow.id = restParts[2].trim();
+
+            if (rest) {
+                const restParts = rest.split("\n");
+                if (restParts.length === 3) {
+                    borrow.author = restParts[0].trim();
+                    borrow.category = restParts[1].trim();
+                    borrow.id = restParts[2].trim();
+                }
             }
 
             // hint and renewals
@@ -258,7 +266,7 @@ export class VoebbAPI {
             } else if (hintCol.includes("verlängerbar")) {
                 borrow.renewable = Renewable.YES;
             }
-            borrow.renewals = parseInt(hintCol.split("\n").pop());
+            borrow.renewals = parseInt(hintCol.split("\n").pop() ?? "0");
             if (isNaN(borrow.renewals))
                 borrow.renewals = 0;
 
@@ -268,7 +276,7 @@ export class VoebbAPI {
         return borrows;
     }
 
-    async goToBorrow(): Promise<void> {
+    protected async goToBorrow(): Promise<void> {
         if (!this.isActive()) {
             throw new Error("Could not go to borrows. Browser inactive!");
         }
@@ -281,15 +289,15 @@ export class VoebbAPI {
 
         const myBorrowsSeletor = '#konto-services a[href*="sp=S*SZA"]';
 
-        if (!await this.page.$(myBorrowsSeletor)) {
+        if (!await this.page?.$(myBorrowsSeletor)) {
             await this.goToMyAccount();
         }
 
-        await this.page.locator(myBorrowsSeletor).click();
-        await this.page.locator("#resptable-1").wait();
+        await this.page?.locator(myBorrowsSeletor).click();
+        await this.page?.locator("#resptable-1").wait();
     }
 
-    async goToMyAccount(): Promise<void> {
+    protected async goToMyAccount(): Promise<void> {
         if (!this.isActive()) {
             throw new Error("Could not go to borrows. Browser inactive!");
         }
@@ -300,10 +308,10 @@ export class VoebbAPI {
             }
         }
 
-        const myAccountLocator = this.page.locator('.nav-konto a');
-        await myAccountLocator.wait();
-        await myAccountLocator.click();
+        const myAccountLocator = this.page?.locator('.nav-konto a');
+        await myAccountLocator?.wait();
+        await myAccountLocator?.click();
 
-        await this.page.locator("#konto-services").wait();
+        await this.page?.locator("#konto-services").wait();
     }
 }
